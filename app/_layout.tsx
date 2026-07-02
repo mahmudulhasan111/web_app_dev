@@ -1,16 +1,14 @@
-// import { Stack } from "expo-router";
+// app/_layout.tsx
+import { Slot } from 'expo-router';
+import { AuthProvider } from '../context/AuthContext';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-// export default function RootLayout() {
-//   return <Stack />;
-// }
-import { Stack } from "expo-router";
-
-export default function Layout() {
+export default function RootLayout() {
   return (
-    <Stack
-      screenOptions={{
-        headerShown: false,   // সব পেজে default header hide থাকবে
-      }}
-    />
+    <SafeAreaProvider>
+      <AuthProvider>
+        <Slot />
+      </AuthProvider>
+    </SafeAreaProvider>
   );
 }

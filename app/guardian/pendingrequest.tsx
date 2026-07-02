@@ -2,12 +2,12 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { collection, doc, getDoc, getDocs, query, updateDoc, where } from "firebase/firestore";
 import React, { useEffect, useState } from "react";
-import { FlatList, RefreshControl, StatusBar, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Alert, FlatList, RefreshControl, StatusBar, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { auth, db } from "../../FirebaseConfig";
 import BottomNav from "../../components/BottomNav";
 
-export default function GuardianRequests() {
+export default function PendingRequests() {
   const router = useRouter();
   const [requests, setRequests] = useState<any[]>([]);
   const [refreshing, setRefreshing] = useState(false);
@@ -15,38 +15,33 @@ export default function GuardianRequests() {
   const fetchRequests = async () => {
     const user = auth.currentUser;
     if (!user) return;
-
     try {
       const userSnap = await getDoc(doc(db, "users", user.uid));
       if (userSnap.exists()) {
         const mobile = userSnap.data().mobile;
         if (mobile) {
-          const q = query(
-            collection(db, "guardian_requests"), 
-            where("guardian_phone", "==", mobile),
-            where("status", "==", "pending")
-          );
+          const q = query(collection(db, "guardian_requests"), where("guardian_phone", "==", mobile), where("status", "==", "pending"));
           const querySnapshot = await getDocs(q);
           setRequests(querySnapshot.docs.map(d => ({ id: d.id, ...d.data() })));
         }
       }
-    } catch (err) {
-      console.error(err);
-    }
+    } catch (err) { console.error(err); }
   };
 
-  const handleAction = async (id: string, status: 'accepted' | 'rejected') => {
+  useEffect(() => { fetchRequests(); }, []);
+
+  const onRefresh = React.useCallback(() => {
+    setRefreshing(true);
+    fetchRequests().then(() => setRefreshing(false));
+  }, []);
+
+  const updateRequestStatus = async (id: string, status: "accepted" | "rejected") => {
     try {
       await updateDoc(doc(db, "guardian_requests", id), { status });
-      fetchRequests();
-    } catch (err) {
-      console.error(err);
-    }
+      Alert.alert("Success", `Request has been ${status}.`);
+      fetchRequests(); // Refresh the list
+    } catch (error) { Alert.alert("Error", "Failed to update status."); }
   };
-
-  useEffect(() => {
-    fetchRequests();
-  }, []);
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -55,24 +50,24 @@ export default function GuardianRequests() {
         <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
           <MaterialIcons name="arrow-back" size={24} color="#fff" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Guardian Requests</Text>
+        <Text style={styles.headerTitle}>Pending Requests</Text>
       </View>
 
       <FlatList
         data={requests}
         keyExtractor={(item) => item.id}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => {}} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={["#4CAF50"]} />}
         renderItem={({ item }) => (
           <View style={styles.requestCard}>
             <View style={styles.info}>
               <Text style={styles.name}>{item.student_name}</Text>
-              <Text style={styles.sub}>Requested to be your ward</Text>
+              <Text style={styles.sub}>wants to add you as guardian</Text>
             </View>
             <View style={styles.actions}>
-              <TouchableOpacity onPress={() => handleAction(item.id, 'accepted')} style={[styles.btn, styles.accept]}>
+              <TouchableOpacity style={[styles.btn, styles.accept]} onPress={() => updateRequestStatus(item.id, "accepted")}>
                 <Text style={styles.btnText}>Accept</Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={() => handleAction(item.id, 'rejected')} style={[styles.btn, styles.reject]}>
+              <TouchableOpacity style={[styles.btn, styles.reject]} onPress={() => updateRequestStatus(item.id, "rejected")}>
                 <Text style={styles.btnText}>Reject</Text>
               </TouchableOpacity>
             </View>
@@ -88,18 +83,18 @@ export default function GuardianRequests() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#fff" },
-  header: { backgroundColor: "#4CAF50", height: 80, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20 },
+  header: { backgroundColor: "#4CAF50", height: 80, flexDirection: "row", alignItems: "center", paddingHorizontal: 20 },
   backBtn: { marginRight: 15 },
   headerTitle: { color: "#fff", fontSize: 20, fontWeight: "bold" },
   listContent: { padding: 20 },
-  requestCard: { backgroundColor: '#f9f9f9', padding: 15, borderRadius: 10, marginBottom: 15 },
+  requestCard: { backgroundColor: "#f9f9f9", padding: 15, borderRadius: 10, marginBottom: 15, borderWidth: 1, borderColor: '#eee' },
   info: { marginBottom: 10 },
-  name: { fontSize: 18, fontWeight: 'bold' },
-  sub: { fontSize: 14, color: '#666' },
-  actions: { flexDirection: 'row', justifyContent: 'flex-end' },
-  btn: { paddingVertical: 8, paddingHorizontal: 15, borderRadius: 5, marginLeft: 10 },
-  accept: { backgroundColor: '#4CAF50' },
-  reject: { backgroundColor: '#FF5252' },
-  btnText: { color: '#fff', fontWeight: 'bold' },
-  empty: { textAlign: 'center', marginTop: 50, color: '#999' }
+  name: { fontSize: 18, fontWeight: "bold" },
+  sub: { fontSize: 14, color: "#666" },
+  actions: { flexDirection: "row", justifyContent: "space-between", marginTop: 10 },
+  btn: { flex: 1, padding: 12, borderRadius: 8, alignItems: "center", marginHorizontal: 5 },
+  accept: { backgroundColor: "#4CAF50" },
+  reject: { backgroundColor: "#F44336" },
+  btnText: { color: "#fff", fontWeight: "bold" },
+  empty: { textAlign: "center", marginTop: 50, color: "#999" },
 });

@@ -1,167 +1,171 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import * as Contacts from "expo-contacts";
 import { useRouter } from "expo-router";
-import { addDoc, collection, serverTimestamp } from "firebase/firestore";
+import {
+  addDoc,
+  collection,
+  doc,
+  getDoc,
+  serverTimestamp,
+} from "firebase/firestore";
 import React, { useState } from "react";
-import { Alert, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { auth, db } from "../../FirebaseConfig";
 
 export default function AddGuardianScreen() {
   const router = useRouter();
-  const [refreshing, setRefreshing] = useState(false);
   const [parentName, setParentName] = useState("");
-
-  const onRefresh = React.useCallback(() => {
-    setRefreshing(true);
-    setTimeout(() => setRefreshing(false), 1000);
-  }, []);
-
   const [parentPhone, setParentPhone] = useState("");
   const [relationship, setRelationship] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  
+
+  // Phone book theke contact anar function
   const loadContacts = async () => {
-    setIsLoading(true);
     const { status } = await Contacts.requestPermissionsAsync();
-    
     if (status === "granted") {
-      try {
-        const contact = await Contacts.presentContactPickerAsync();
-        if (contact) {
-          let fullName = contact.name;
-          if (!fullName) {
-            fullName = [contact.firstName, contact.lastName].filter(Boolean).join(" ");
-          }
-          const phoneNumber = (contact.phoneNumbers && contact.phoneNumbers.length > 0) 
-            ? contact.phoneNumbers[0].number 
-            : "";
-          setParentName(fullName || "");
-          setParentPhone(phoneNumber || "");
+      const contact = await Contacts.presentContactPickerAsync();
+      if (contact) {
+        setParentName(contact.name || "");
+        if (contact.phoneNumbers && contact.phoneNumbers.length > 0) {
+          // Number clean kora (kono space ba dash thakle)
+          let number = contact.phoneNumbers[0].number || "";
+          // Note: Number format Guardian-er registered number-er moto same hote hobe
+          setParentPhone(number);
+        } else {
+          Alert.alert(
+            "No Phone Number",
+            "This contact does not have a phone number.",
+          );
         }
-      } catch (error) {
-        console.log("Contact picker error:", error);
       }
     } else {
-      Alert.alert("Permission Denied", "We need permission to access your contacts.");
+      Alert.alert(
+        "Permission Denied",
+        "Please allow contacts permission to use this feature.",
+      );
     }
-    setIsLoading(false);
   };
 
-  const handleSendRequest = async () => {
+  // Firebase a request pathanor function
+  const sendRequest = async () => {
     if (!parentName || !parentPhone || !relationship) {
-      Alert.alert("Error", "Please fill all fields including relationship");
+      Alert.alert("Error", "Please fill in all fields.");
       return;
     }
 
     const user = auth.currentUser;
-    if (!user) return;
+    if (!user) {
+      Alert.alert("Error", "You must be logged in to add a guardian.");
+      return;
+    }
 
     setIsLoading(true);
     try {
-      const requestData = {
-        student_uid: user.uid,
-        student_name: user.displayName,
+      // 1. Student er nijer nam fetch kora
+      const userSnap = await getDoc(doc(db, "users", user.uid));
+      const studentName = userSnap.exists() ? userSnap.data().name : "Student";
+
+      // 2. Request database-e push kora
+      await addDoc(collection(db, "guardian_requests"), {
+        student_id: user.uid,
+        student_name: studentName,
         guardian_name: parentName,
-        guardian_phone: parentPhone.replace(/\s/g, ''), // remove spaces
+        guardian_phone: parentPhone,
         relationship: relationship,
-        status: 'pending',
-        timestamp: serverTimestamp(),
-      };
-
-      // 1. Save to Firebase Firestore
-      await addDoc(collection(db, "guardian_requests"), requestData);
-
-      // 2. Save to MySQL Backend
-      await fetch("http://192.168.0.107:5000/api/guardian-requests", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(requestData)
+        status: "pending", // 🔥 Guardian ekhono accept koreni
+        createdAt: serverTimestamp(),
       });
 
-      Alert.alert("Success", `Guardian Request Sent to ${parentName}`);
+      Alert.alert("Success!", "Request sent to guardian successfully.");
       setParentName("");
       setParentPhone("");
       setRelationship("");
       router.back();
     } catch (error) {
-      console.error(error);
-      Alert.alert("Error", "Failed to send request. Please try again.");
+      console.error("Add Guardian Error:", error);
+      Alert.alert("Error", "Failed to send request.");
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <StatusBar barStyle="light-content" />
+    <SafeAreaView style={styles.container}>
+      {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+        <TouchableOpacity
+          onPress={() => router.back()}
+          style={styles.backButton}
+        >
           <MaterialIcons name="arrow-back" size={24} color="#fff" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Add Guardian</Text>
-        <TouchableOpacity style={styles.notificationBtn}>
-          <MaterialIcons name="notifications" size={24} color="#fff" />
-          <View style={styles.badge} />
-        </TouchableOpacity>
+        <View style={{ width: 24 }} />
       </View>
 
-      <ScrollView 
-        contentContainerStyle={styles.container}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={["#4CAF50"]} />
-        }
-      >
+      <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.card}>
-          <Text style={styles.cardHeader}>Invite a Guardian</Text>
-          <Text style={styles.cardSubHeader}>Guardians can see your real-time location and receive alerts.</Text>
+          <Text style={styles.cardHeader}>Guardian Details</Text>
+          <Text style={styles.cardSubHeader}>
+            Send a request to your parents or trusted guardian to monitor your
+            safety.
+          </Text>
 
-          <TouchableOpacity 
-            style={styles.contactsButton} 
+          {/* Contact Picker Button */}
+          <TouchableOpacity
+            style={styles.contactsButton}
             onPress={loadContacts}
-            disabled={isLoading}
           >
-            <MaterialIcons name="contacts" size={20} color="#4CAF50" style={{ marginRight: 8 }} />
-            <Text style={styles.contactsButtonText}>
-              {isLoading ? "Loading..." : "Choose From Phone Contacts"}
-            </Text>
+            <MaterialIcons name="contacts" size={24} color="#4CAF50" />
+            <Text style={styles.contactsButtonText}>Choose from Contacts</Text>
           </TouchableOpacity>
 
-          <Text style={styles.label}>Full Name</Text>
+          <Text style={styles.label}>Guardian Name</Text>
           <TextInput
             style={styles.input}
-            placeholder="e.g. Naushin Maliha"
+            placeholder="e.g. John Doe"
             value={parentName}
             onChangeText={setParentName}
-            placeholderTextColor="#666"
           />
-          
-          <Text style={styles.label}>Phone Number</Text>
+
+          <Text style={styles.label}>Guardian Phone Number</Text>
           <TextInput
             style={styles.input}
-            placeholder="e.g. +01XXXXXXXXX"
+            placeholder="e.g. +8801700000000"
             keyboardType="phone-pad"
             value={parentPhone}
             onChangeText={setParentPhone}
-            placeholderTextColor="#666"
           />
 
           <Text style={styles.label}>Relationship</Text>
           <TextInput
             style={styles.input}
-            placeholder="e.g. Father, Mother, Friend"
+            placeholder="e.g. Father, Mother, Sister"
             value={relationship}
             onChangeText={setRelationship}
-            placeholderTextColor="#666"
           />
 
-          <TouchableOpacity style={styles.sendButton} onPress={handleSendRequest}>
-            <MaterialIcons name="send" size={20} color="#fff" style={{ marginRight: 8 }} />
-            <Text style={styles.sendButtonText}>Send Request</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.cancelButton} onPress={() => router.back()}>
-            <Text style={styles.cancelButtonText}>Cancel</Text>
+          {/* Submit Button */}
+          <TouchableOpacity
+            style={[styles.saveButton, isLoading && { opacity: 0.7 }]}
+            onPress={sendRequest}
+            disabled={isLoading}
+          >
+            {isLoading ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.saveButtonText}>Send Request</Text>
+            )}
           </TouchableOpacity>
         </View>
       </ScrollView>
@@ -170,80 +174,82 @@ export default function AddGuardianScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#fff" },
-  header: { 
-    backgroundColor: "#4CAF50", 
-    height: 100, 
-    flexDirection: "row", 
-    alignItems: "center", 
-    justifyContent: "space-between", 
-    paddingHorizontal: 20, 
-    paddingTop: 30 
+  container: { flex: 1, backgroundColor: "#f8f9fa" },
+  header: {
+    backgroundColor: "#4CAF50",
+    height: 70,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 20,
   },
-  backButton: { width: 40 },
-  headerTitle: { color: "#fff", fontSize: 20, fontWeight: "500", textAlign: "center", flex: 1 },
-  notificationBtn: { width: 40, alignItems: "flex-end", position: "relative" },
-  badge: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: "#FF5252",
-    position: "absolute",
-    top: 0,
-    right: 0,
-    borderWidth: 1,
-    borderColor: "#4CAF50",
-  },
-  container: { padding: 20, paddingTop: 30 },
-  card: { 
-    backgroundColor: "#fff", 
-    borderRadius: 15, 
-    padding: 24, 
-    shadowColor: "#000", 
-    shadowOpacity: 0.1, 
-    shadowRadius: 10, 
+  backButton: { padding: 5 },
+  headerTitle: { color: "#fff", fontSize: 20, fontWeight: "bold" },
+  content: { padding: 20 },
+  card: {
+    backgroundColor: "#fff",
+    borderRadius: 15,
+    padding: 24,
+    shadowColor: "#000",
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
     elevation: 5,
     borderWidth: 1,
-    borderColor: "#f0f0f0"
+    borderColor: "#f0f0f0",
   },
-  cardHeader: { fontSize: 22, fontWeight: 'bold', color: '#333', marginBottom: 8 },
-  cardSubHeader: { fontSize: 14, color: '#666', marginBottom: 30, lineHeight: 20 },
-  label: { fontSize: 14, fontWeight: 'bold', color: '#333', marginBottom: 8 },
-  input: { 
-    backgroundColor: "#f9f9f9", 
-    borderRadius: 10, 
-    paddingHorizontal: 16, 
-    paddingVertical: 14, 
-    marginBottom: 20, 
-    fontSize: 16, 
-    borderWidth: 1, 
+  cardHeader: {
+    fontSize: 22,
+    fontWeight: "bold",
+    color: "#333",
+    marginBottom: 8,
+  },
+  cardSubHeader: {
+    fontSize: 14,
+    color: "#666",
+    marginBottom: 20,
+    lineHeight: 20,
+  },
+  contactsButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 14,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#4CAF50",
+    borderStyle: "dashed",
+    marginBottom: 25,
+    backgroundColor: "#f0fdf4",
+  },
+  contactsButtonText: {
+    color: "#4CAF50",
+    fontSize: 16,
+    fontWeight: "bold",
+    marginLeft: 10,
+  },
+  label: { fontSize: 14, fontWeight: "bold", color: "#333", marginBottom: 8 },
+  input: {
+    backgroundColor: "#f9f9f9",
+    borderRadius: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    marginBottom: 20,
+    fontSize: 16,
+    borderWidth: 1,
     borderColor: "#eee",
-    color: "#333"
+    color: "#333",
   },
-  contactsButton: { 
-    flexDirection: "row", 
-    alignItems: "center", 
-    justifyContent: "center", 
-    paddingVertical: 14, 
-    borderRadius: 10, 
-    borderWidth: 1, 
-    borderColor: "#4CAF50", 
-    borderStyle: 'dashed', 
-    marginBottom: 30,
-    backgroundColor: "#f0fdf4"
-  },
-  contactsButtonText: { color: "#4CAF50", fontWeight: "bold", fontSize: 15 },
-  sendButton: { 
-    backgroundColor: "#4CAF50", 
-    borderRadius: 10, 
-    paddingVertical: 16, 
-    alignItems: "center", 
-    flexDirection: 'row', 
-    justifyContent: 'center', 
+  saveButton: {
+    backgroundColor: "#4CAF50",
+    paddingVertical: 15,
+    borderRadius: 10,
+    alignItems: "center",
     marginTop: 10,
-    elevation: 2
+    shadowColor: "#4CAF50",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 5,
+    elevation: 5,
   },
-  sendButtonText: { color: "#fff", fontSize: 16, fontWeight: "bold" },
-  cancelButton: { paddingVertical: 16, alignItems: "center", marginTop: 10 },
-  cancelButtonText: { color: "#999", fontSize: 15, fontWeight: "500" },
+  saveButtonText: { color: "#fff", fontSize: 18, fontWeight: "bold" },
 });

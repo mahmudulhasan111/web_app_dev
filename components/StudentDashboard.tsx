@@ -7,23 +7,32 @@ interface StudentDashboardProps {
   studentMenuItems: any[];
 }
 
-export default function StudentDashboard({ studentMenuItems }: StudentDashboardProps) {
+export default function StudentDashboard({
+  studentMenuItems,
+}: StudentDashboardProps) {
   const router = useRouter();
 
   return (
     <>
       {studentMenuItems.map((item, index) => (
-        <TouchableOpacity 
-          key={index} 
+        <TouchableOpacity
+          key={index}
           style={styles.card}
           onPress={() => router.push(item.route as any)}
         >
-          <View style={[styles.iconContainer, { backgroundColor: item.color }]}>
+          <View
+            style={[
+              styles.iconContainer,
+              { backgroundColor: item.color || "#4CAF50" },
+            ]}
+          >
             <MaterialIcons name={item.icon as any} size={28} color="#fff" />
           </View>
           <View style={styles.cardTextContainer}>
             <Text style={styles.cardTitle}>{item.title}</Text>
-            <Text style={styles.cardSubtitle}>{item.subtitle}</Text>
+            <Text style={styles.cardSubtitle}>
+              {item.subtitle || item.desc}
+            </Text>
           </View>
           <MaterialIcons name="chevron-right" size={24} color="#ccc" />
         </TouchableOpacity>
@@ -47,14 +56,14 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
   },
   iconContainer: {
-    width: 40,
-    height: 40,
-    borderRadius: 8,
-    marginRight: 15,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
     justifyContent: "center",
     alignItems: "center",
+    marginRight: 15,
   },
   cardTextContainer: { flex: 1 },
   cardTitle: { fontSize: 16, fontWeight: "bold", color: "#333" },
-  cardSubtitle: { fontSize: 12, color: "#999", marginTop: 2 },
+  cardSubtitle: { fontSize: 13, color: "#777", marginTop: 2 },
 });
